@@ -1,4 +1,7 @@
+"use client";
 import Link from "next/link";
+import Image from "next/image";
+import { usePathname } from "next/navigation";
 
 const links = [
   ["Dashboard", "/"],
@@ -8,12 +11,26 @@ const links = [
 ];
 
 export default function Navbar() {
+  const pathname = usePathname();
   return (
-    <header className="border-b bg-white">
-      <nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-4">
-        <Link href="/" className="text-xl font-extrabold tracking-tight text-blue-700"><span className="text-slate-700">Internship Check</span></Link>
-        <div className="flex flex-wrap gap-4 text-sm font-medium text-slate-600">
-          {links.map(([label, href]) => <Link key={href} href={href} className="hover:text-blue-700">{label}</Link>)}
+    <header className="border-b-4 border-lpu bg-lpu-black text-white">
+      <nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-3">
+        <Link href="/" className="flex items-center gap-3">
+          <span className="rounded-md bg-white px-2 py-1">
+            <Image src="/logo.png" alt="Lovely Professional University" width={96} height={27} priority />
+          </span>
+          <span className="text-lg font-extrabold tracking-tight">Internship <span className="text-lpu">Check</span></span>
+        </Link>
+        <div className="flex flex-wrap gap-1 text-sm font-semibold">
+          {links.map(([label, href]) => {
+            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+            return (
+              <Link key={href} href={href}
+                className={`rounded-lg px-3 py-2 transition ${active ? "bg-lpu text-white" : "text-neutral-300 hover:bg-neutral-800 hover:text-white"}`}>
+                {label}
+              </Link>
+            );
+          })}
         </div>
       </nav>
     </header>

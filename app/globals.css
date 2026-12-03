@@ -1,7 +1,11 @@
+
+
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 * { box-sizing: border-box; }
-body { background: #f8fafc; color: #172033; }
+body { background: #fafafa; color: #111111; }
 input, textarea, select { outline: none; }
+::selection { background: #F37021; color: #ffffff; }

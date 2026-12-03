@@ -2,9 +2,14 @@ import mongoose from "mongoose";
 
 const InternshipSchema = new mongoose.Schema({
   companyName: { type: String, required: true, trim: true },
-  role: { type: String, required: true, trim: true },
-  stipend: { type: String, default: "Not disclosed" },
+  role: { type: String, required: true, trim: true },          // Internship title
+  domain: { type: String, default: "Other" },
+  workMode: { type: String, default: "Remote" },
+  duration: { type: String, default: "" },
+  stipend: { type: String, default: "Not disclosed" },         // Stipend label, e.g. "₹20,000 / month"
+  monthlyAmount: { type: Number, default: 0 },                 // numeric value used for sorting
   location: { type: String, required: true },
+  skills: { type: [String], default: [] },
   description: { type: String, required: true },
   applicationLink: { type: String, required: true },
   companyWebsite: { type: String, default: "" },

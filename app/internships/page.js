@@ -1,73 +1,106 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import StatusBadge from "@/components/StatusBadge";
+import Field, { inputClass } from "@/components/Field";
+import { DOMAINS, WORK_MODES, DURATIONS } from "@/lib/constants";
 
-const emptyForm = { companyName: "", role: "", stipend: "", location: "", description: "", applicationLink: "", companyWebsite: "", contactEmail: "", registrationFee: false };
-const inputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
+const emptyForm = {
+  role: "", companyName: "", companyWebsite: "", contactEmail: "",
+  domain: DOMAINS[0], workMode: "Remote", duration: "3 months",
+  stipend: "", monthlyAmount: "", location: "", applicationLink: "",
+  skills: "", description: "", registrationFee: false
+};
 
+// Old listings stored only digits in "stipend" (e.g. "12000"); show them nicely too.
+function stipendText(item) {
+  if (!item.stipend) return "Stipend not disclosed";
+  return /^[0-9]+$/.test(item.stipend) ? `₹${Number(item.stipend).toLocaleString("en-IN")} / month` : item.stipend;
+}
 
 export default function InternshipsPage() {
   const [items, setItems] = useState([]);
-  const [form, setForm] = useState(emptyForm);
-  const [editingId, setEditingId] = useState(null);
-  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [domainFilter, setDomainFilter] = useState("All");
+  const [modeFilter, setModeFilter] = useState("All");
+  const [sort, setSort] = useState("newest");
+
+  const [showModal, setShowModal] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(emptyForm);
+  const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const [errors, setErrors] = useState({});
 
-  async function loadItems(query = search) {
+  async function loadItems(text = search) {
     setLoading(true);
     try {
-      const res = await fetch(`/api/internships?search=${encodeURIComponent(query)}`);
+      const res = await fetch(`/api/internships?search=${encodeURIComponent(text)}`);
       const result = await res.json();
-      if (!res.ok) throw new Error(result.message || "Could not load listings");
+      if (!res.ok) throw new Error(result.message);
       setItems(result.data);
-    } catch (error) { setMessage(error.message); }
-    finally { setLoading(false); }
+    } catch (error) { setMessage(error.message); } finally { setLoading(false); }
   }
   useEffect(() => { loadItems(""); }, []);
+
+  // Domain / work-mode filters and sorting run in the browser on the loaded list.
+  const visible = useMemo(() => {
+    let list = items.filter(i =>
+      (domainFilter === "All" || i.domain === domainFilter) &&
+      (modeFilter === "All" || i.workMode === modeFilter));
+    if (sort === "high") list = [...list].sort((a, b) => (b.monthlyAmount || 0) - (a.monthlyAmount || 0));
+    if (sort === "low") list = [...list].sort((a, b) => (a.monthlyAmount || 0) - (b.monthlyAmount || 0));
+    return list;
+  }, [items, domainFilter, modeFilter, sort]);
+
+  const err = (name) => Array.isArray(errors[name]) ? errors[name][0] : errors[name];
 
   function updateField(e) {
     const { name, value, type, checked } = e.target;
     setForm(prev => ({ ...prev, [name]: type === "checkbox" ? checked : value }));
   }
 
-async function handleSubmit(e) {
-  e.preventDefault();
-  setMessage("");
-  setErrors({});
-
-  if (!/^[0-9]+$/.test(form.stipend.trim())) {
-    setErrors({
-      stipend: "Only numbers are allowed"
+  function openAdd() { setEditingId(null); setForm(emptyForm); setErrors({}); setShowModal(true); }
+  function openEdit(item) {
+    setEditingId(item._id);
+    setForm({
+      role: item.role || "", companyName: item.companyName || "", companyWebsite: item.companyWebsite || "",
+      contactEmail: item.contactEmail || "", domain: item.domain || DOMAINS[0], workMode: item.workMode || "Remote",
+      duration: item.duration || "3 months", stipend: stipendText(item), monthlyAmount: item.monthlyAmount ? String(item.monthlyAmount) : "",
+      location: item.location || "", applicationLink: item.applicationLink || "",
+      skills: (item.skills || []).join(", "), description: item.description || "", registrationFee: Boolean(item.registrationFee)
     });
-    return;
+    setErrors({}); setShowModal(true);
   }
-  setSaving(true);
-  
+  function closeModal() { setShowModal(false); setEditingId(null); setErrors({}); }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setMessage(""); setErrors({});
+    if (form.monthlyAmount !== "" && !/^[0-9]+$/.test(String(form.monthlyAmount).trim())) {
+      setErrors({ monthlyAmount: "Only numbers are allowed" });
+      return;
+    }
+    setSaving(true);
     try {
       const res = await fetch(editingId ? `/api/internships/${editingId}` : "/api/internships", {
-        method: editingId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form)
+        method: editingId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form)
       });
       const result = await res.json();
       if (!res.ok) {
-        const errors = result.errors ? Object.values(result.errors).flat().join(" | ") : result.message;
-        throw new Error(errors || "Something went wrong");
+        if (result.errors) { setErrors(result.errors); return; }   // show messages under each field
+        throw new Error(result.message || "Something went wrong");
       }
       setMessage(editingId ? "Internship updated successfully" : "Internship added successfully");
-      setForm(emptyForm); setEditingId(null); await loadItems();
-    } catch (error) { setMessage(error.message); }
-    finally { setSaving(false); }
-  }
-
-  function editItem(item) {
-    setEditingId(item._id);
-    setForm({ companyName: item.companyName, role: item.role, stipend: item.stipend || "", location: item.location, description: item.description, applicationLink: item.applicationLink, companyWebsite: item.companyWebsite || "", contactEmail: item.contactEmail || "", registrationFee: item.registrationFee || false });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+      closeModal();
+      await loadItems();
+    } catch (error) { setErrors({ form: error.message }); } finally { setSaving(false); }
   }
 
   async function deleteItem(id) {
-    if (!window.confirm("Are you sure you want to delete this internship?")) return;
+    if (!window.confirm("Delete this internship listing?")) return;
     try {
       const res = await fetch(`/api/internships/${id}`, { method: "DELETE" });
       const result = await res.json();
@@ -77,42 +110,110 @@ async function handleSubmit(e) {
   }
 
   return <div>
-    <div className="mb-6"><h1 className="text-3xl font-bold">Internship Listings</h1><p className="mt-2 text-slate-500">Add, explore and manage internship opportunities.</p></div>
-    <form onSubmit={handleSubmit} className="mb-8 rounded-xl border bg-white p-5 shadow-sm">
-      <h2 className="mb-4 text-lg font-semibold">{editingId ? "Update internship" : "Add a new internship"}</h2>
-      <div className="grid gap-4 md:grid-cols-2">
-        <input className={inputClass} name="companyName" placeholder="Company name" value={form.companyName} onChange={updateField} required />
-        <input className={inputClass} name="role" placeholder="Internship role" value={form.role} onChange={updateField} required />
-        <div>
-  <input
-    className={inputClass}
-    type="text"
-    inputMode="numeric"
-    name="stipend"
-    placeholder="Stipend (numbers only)"
-    value={form.stipend}
-    onChange={updateField}
-    required
-  />
-
-  {errors.stipend && (
-    <p className="text-red-500 text-sm mt-1">
-      {errors.stipend}
-    </p>
-  )}
-</div>
-        <input className={inputClass} name="location" placeholder="Location / Remote" value={form.location} onChange={updateField} required />
-        <input className={inputClass} name="applicationLink" type="url" placeholder="Application link (https://...)" value={form.applicationLink} onChange={updateField} required />
-        <input className={inputClass} name="companyWebsite" type="url" placeholder="Company website (optional)" value={form.companyWebsite} onChange={updateField} />
-        <input className={inputClass} name="contactEmail" type="email" placeholder="Recruiter email (optional)" value={form.contactEmail} onChange={updateField} />
-        <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="registrationFee" checked={form.registrationFee} onChange={updateField} /> Registration/application fee required</label>
-        <textarea className={`${inputClass} md:col-span-2`} rows="3" name="description" placeholder="Internship description" value={form.description} onChange={updateField} required />
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 className="text-3xl font-bold">Internship <span className="text-lpu">Listings</span></h1>
+        <p className="mt-2 text-neutral-500">Add, explore and manage internship opportunities.</p>
       </div>
-      <div className="mt-4 flex flex-wrap gap-3"><button disabled={saving} className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{saving ? "Saving..." : editingId ? "Update listing" : "Add listing"}</button>{editingId && <button type="button" onClick={() => { setEditingId(null); setForm(emptyForm); }} className="rounded-lg border px-5 py-2.5 text-sm">Cancel edit</button>}</div>
-      {message && <p className="mt-3 text-sm text-blue-700">{message}</p>}
-    </form>
+      <button onClick={openAdd} className="rounded-lg bg-lpu px-5 py-3 text-sm font-semibold text-white shadow transition hover:bg-lpu-dark">+ Submit internship</button>
+    </div>
 
-    <div className="mb-4 flex flex-col gap-3 sm:flex-row"><input className={`${inputClass} sm:max-w-md`} placeholder="Search company, role or location" value={search} onChange={e => setSearch(e.target.value)} /><button onClick={() => loadItems()} className="rounded-lg border bg-white px-4 py-2 text-sm font-semibold">Search</button><button onClick={() => { setSearch(""); loadItems(""); }} className="rounded-lg border bg-white px-4 py-2 text-sm">Clear</button></div>
-    {loading ? <p className="py-8 text-center text-slate-500">Loading internships...</p> : items.length === 0 ? <p className="rounded-xl border bg-white p-8 text-center text-slate-500">No internships found. Add the first listing above.</p> : <div className="grid gap-4 md:grid-cols-2">{items.map(item => <article key={item._id} className="rounded-xl border bg-white p-5 shadow-sm"><div className="flex items-start justify-between gap-3"><div><h3 className="text-lg font-bold">{item.role}</h3><p className="font-medium text-blue-700">{item.companyName}</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs">{item.riskLevel}</span></div><p className="mt-3 text-sm text-slate-600">{item.location} · {item.stipend || "Stipend not disclosed"}</p><p className="mt-3 line-clamp-3 text-sm text-slate-600">{item.description}</p><p className="mt-3 text-xs text-slate-500">Reviewer: {item.reviewerStatus}</p><div className="mt-4 flex flex-wrap gap-2"><a href={item.applicationLink} target="_blank" rel="noreferrer" className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white">Apply</a><button onClick={() => editItem(item)} className="rounded-lg border px-3 py-2 text-sm">Edit</button><button onClick={() => deleteItem(item._id)} className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-600">Delete</button></div></article>)}</div>}
+    {message && <p className="mb-4 rounded-lg border border-lpu/30 bg-lpu-light p-3 text-sm text-neutral-800">{message}</p>}
+
+    {/* Filters */}
+    <div className="mb-6 rounded-xl border border-neutral-200 bg-white p-4">
+      <form onSubmit={(e) => { e.preventDefault(); loadItems(search); }} className="flex flex-wrap gap-3">
+        <input className={`${inputClass} flex-1`} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by company, role or location" />
+        <button className="rounded-lg bg-lpu-black px-5 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800">Search</button>
+      </form>
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <select className={inputClass} value={domainFilter} onChange={e => setDomainFilter(e.target.value)}>
+          <option value="All">All domains</option>{DOMAINS.map(d => <option key={d}>{d}</option>)}
+        </select>
+        <select className={inputClass} value={modeFilter} onChange={e => setModeFilter(e.target.value)}>
+          <option value="All">All work modes</option>{WORK_MODES.map(m => <option key={m}>{m}</option>)}
+        </select>
+        <select className={inputClass} value={sort} onChange={e => setSort(e.target.value)}>
+          <option value="newest">Newest first</option>
+          <option value="high">Stipend: high to low</option>
+          <option value="low">Stipend: low to high</option>
+        </select>
+      </div>
+    </div>
+
+    {/* Listing cards */}
+    {loading ? <p className="text-neutral-500">Loading internships...</p>
+      : visible.length === 0 ? <p className="rounded-xl border bg-white p-8 text-center text-neutral-500">No internships found.</p>
+      : <div className="grid gap-5 md:grid-cols-2">{visible.map(item =>
+        <article key={item._id} className="flex flex-col rounded-xl border border-neutral-200 border-l-4 border-l-lpu bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold">{item.role}</h2>
+              <p className="text-sm text-neutral-600">{item.companyName} · {item.location}</p>
+            </div>
+            <div className="flex gap-2"><StatusBadge level={item.riskLevel} /><StatusBadge level={item.reviewerStatus} /></div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
+            {item.domain && <span className="rounded-full bg-lpu-light px-3 py-1 text-lpu-dark">{item.domain}</span>}
+            {item.workMode && <span className="rounded-full bg-neutral-100 px-3 py-1">{item.workMode}</span>}
+            {item.duration && <span className="rounded-full bg-neutral-100 px-3 py-1">{item.duration}</span>}
+            <span className="rounded-full bg-green-50 px-3 py-1 text-green-800">{stipendText(item)}</span>
+          </div>
+          {(item.skills || []).length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">
+            {item.skills.map(s => <span key={s} className="rounded-md border border-neutral-300 px-2 py-0.5 text-xs text-neutral-700">{s}</span>)}
+          </div>}
+          <p className="mt-3 line-clamp-3 text-sm text-neutral-600">{item.description}</p>
+          <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
+            <a href={item.applicationLink} target="_blank" rel="noreferrer" className="rounded-lg bg-lpu px-4 py-2 text-sm font-semibold text-white hover:bg-lpu-dark">Apply</a>
+            <button onClick={() => openEdit(item)} className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-semibold hover:bg-neutral-100">Edit</button>
+            <button onClick={() => deleteItem(item._id)} className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete</button>
+          </div>
+        </article>)}</div>}
+
+    {/* Add / Edit modal */}
+    {showModal && <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4">
+      <form onSubmit={handleSubmit} className="my-6 w-full max-w-3xl rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b-4 border-lpu px-6 py-4">
+          <h2 className="text-xl font-bold">{editingId ? "Update Internship Opportunity" : "Submit New Internship Opportunity"}</h2>
+          <button type="button" onClick={closeModal} aria-label="Close" className="text-2xl leading-none text-neutral-500 hover:text-black">×</button>
+        </div>
+        <div className="space-y-4 px-6 py-5">
+          <p className="rounded-lg border border-lpu/30 bg-lpu-light p-3 text-sm text-neutral-800">All submitted listings are automatically evaluated by our risk scoring engine before approval. Be accurate with corporate email domains and application URLs.</p>
+          {errors.form && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{errors.form}</p>}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Internship title *" error={err("role")}><input className={inputClass} name="role" value={form.role} onChange={updateField} placeholder="e.g. Frontend Engineering Intern" /></Field>
+            <Field label="Company name *" error={err("companyName")}><input className={inputClass} name="companyName" value={form.companyName} onChange={updateField} placeholder="e.g. Razorpay Software Pvt Ltd" /></Field>
+            <Field label="Company website" error={err("companyWebsite")}><input className={inputClass} name="companyWebsite" value={form.companyWebsite} onChange={updateField} placeholder="https://company.com" /></Field>
+            <Field label="Official contact email" error={err("contactEmail")}><input className={inputClass} name="contactEmail" value={form.contactEmail} onChange={updateField} placeholder="careers@company.com" /></Field>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            <Field label="Domain *" error={err("domain")}><select className={inputClass} name="domain" value={form.domain} onChange={updateField}>{DOMAINS.map(d => <option key={d}>{d}</option>)}</select></Field>
+            <Field label="Work mode *" error={err("workMode")}><select className={inputClass} name="workMode" value={form.workMode} onChange={updateField}>{WORK_MODES.map(m => <option key={m}>{m}</option>)}</select></Field>
+            <Field label="Duration *" error={err("duration")}><select className={inputClass} name="duration" value={form.duration} onChange={updateField}>{DURATIONS.map(d => <option key={d}>{d}</option>)}</select></Field>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Stipend label *" error={err("stipend")}><input className={inputClass} name="stipend" value={form.stipend} onChange={updateField} placeholder="e.g. ₹20,000 / month or Unpaid" /></Field>
+            <Field label="Monthly amount (₹ for sorting)" error={err("monthlyAmount")}><input className={inputClass} inputMode="numeric" name="monthlyAmount" value={form.monthlyAmount} onChange={updateField} placeholder="e.g. 20000 (0 if unpaid)" /></Field>
+            <Field label="Location *" error={err("location")}><input className={inputClass} name="location" value={form.location} onChange={updateField} placeholder="e.g. Bengaluru, Karnataka or Remote" /></Field>
+            <Field label="Application URL *" error={err("applicationLink")}><input className={inputClass} name="applicationLink" value={form.applicationLink} onChange={updateField} placeholder="https://company.com/careers/intern" /></Field>
+          </div>
+
+          <Field label="Required skills (comma separated) *" error={err("skills")}><input className={inputClass} name="skills" value={form.skills} onChange={updateField} placeholder="e.g. React, Next.js, Node.js, PostgreSQL" /></Field>
+          <Field label="Detailed role description *" error={err("description")}><textarea className={inputClass} rows="4" name="description" value={form.description} onChange={updateField} placeholder="Provide a comprehensive job description with day-to-day responsibilities..." /></Field>
+
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" name="registrationFee" checked={form.registrationFee} onChange={updateField} className="h-4 w-4 accent-orange-600" />
+            Registration / application fee required
+          </label>
+        </div>
+        <div className="flex justify-end gap-3 border-t px-6 py-4">
+          <button type="button" onClick={closeModal} className="rounded-lg border border-neutral-300 px-5 py-2.5 text-sm font-semibold hover:bg-neutral-100">Cancel</button>
+          <button disabled={saving} className="rounded-lg bg-lpu px-6 py-2.5 text-sm font-semibold text-white hover:bg-lpu-dark disabled:opacity-60">{saving ? "Saving..." : editingId ? "Update listing" : "Submit listing"}</button>
+        </div>
+      </form>
+    </div>}
   </div>;
 }
